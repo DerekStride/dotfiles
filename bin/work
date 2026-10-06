@@ -1,13 +1,16 @@
-#!/usr/bin/env ruby
-# frozen_string_literal: true
+#!/usr/bin/env bash
+set -e
 
-require "bundler/inline"
+DOTFILES_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+MANIFEST="$DOTFILES_ROOT/gems/work/Cargo.toml"
+BINARY="$DOTFILES_ROOT/gems/work/target/release/work"
 
-gemfile(true, quiet: true) do
-  source "https://rubygems.org"
-  gem "work", path: File.expand_path("../gems/work", __dir__)
-end
+if [ ! -x "$BINARY" ]; then
+    if ! command -v cargo >/dev/null 2>&1; then
+        echo "Rust/Cargo is required to build work; install it and run gems/work/install.sh" >&2
+        exit 127
+    fi
+    cargo build --quiet --locked --release --manifest-path "$MANIFEST"
+fi
 
-require "work"
-
-exit Work::CLI::RootCommand.new(ARGV).run
+exec "$BINARY" "$@"
