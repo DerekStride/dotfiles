@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+
+set -e
+
+# Sync the root worktree to origin/main, discarding local tracked changes.
+git -C "$HOME/world/trees/root/src" fetch origin main
+git -C "$HOME/world/trees/root/src" reset --hard origin/main
