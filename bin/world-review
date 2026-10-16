@@ -1,0 +1,93 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# One worktree per PR; repeat invocations leave its existing review tab alone.
+# Requires dev, herdr, jq, and omp. Run from inside Herdr.
+#
+# Worktrees and tabs persist for manual inspection and cleanup. A tab left by
+# failed agent startup is kept too; rerunning does not retry it.
+# Possible extensions, only if needed:
+# - Isolate concurrent reviewers by adding a reviewer ID to tree/tab/agent names.
+# - Offer a diff-only mode without a worktree when checkout/tests aren't useful.
+# - Add explicit refresh, retry, and cleanup commands; never reset or delete a
+#   reused worktree automatically.
+
+usage() {
+  cat <<'EOF'
+Usage: world-review PR_NUMBER | METEORITE_URL
+
+Examples:
+  world-review 2185755
+  world-review https://meteorite.shopify.io/repos/shop/world/pulls/2185755/timeline
+  world-review https://meteorite.shopify.io/repos/shop/world/pulls/2185755/files
+EOF
+}
+
+if [[ $# -eq 1 && ( $1 == --help || $1 == -h ) ]]; then
+  usage
+  exit 0
+fi
+
+if [[ $# -ne 1 ]]; then
+  usage >&2
+  exit 2
+fi
+
+url_pattern='^https://meteorite\.shopify\.io/repos/shop/world/pulls/([1-9][0-9]*)(/(timeline|files))?/?([?#].*)?$'
+if [[ $1 =~ ^[1-9][0-9]*$ ]]; then
+  pr=$1
+elif [[ $1 =~ $url_pattern ]]; then
+  pr=${BASH_REMATCH[1]}
+else
+  printf 'world-review: expected a PR number or a shop/world Meteorite PR URL\n' >&2
+  exit 2
+fi
+
+if [[ ${HERDR_ENV:-} != 1 ]]; then
+  printf 'world-review: run this command from inside Herdr\n' >&2
+  exit 1
+fi
+
+for dependency in dev herdr jq; do
+  if ! command -v "$dependency" >/dev/null 2>&1; then
+    printf 'world-review: required command not found: %s\n' "$dependency" >&2
+    exit 1
+  fi
+done
+
+root_dir="$HOME/world/trees/root/src"
+worktree_name="ds/world-review/$pr"
+# DevTree converts slashes in tree names to double hyphens.
+worktree_dir="$HOME/world/trees/${worktree_name//\//--}/src"
+
+workspace_id=$(herdr workspace list | jq -r '[.result.workspaces[] | select(.label == "world-review")][0].workspace_id // empty')
+if [[ -n $workspace_id ]]; then
+  tab_id=$(herdr tab list --workspace "$workspace_id" | jq -r --arg pr "$pr" '[.result.tabs[] | select(.label == $pr)][0].tab_id // empty')
+  if [[ -n $tab_id ]]; then
+    printf 'Review for PR %s already exists (tab %s).\n' "$pr" "$tab_id"
+    exit 0
+  fi
+fi
+
+if [[ ! -d $worktree_dir ]]; then
+  (
+    cd "$root_dir"
+    dev tree add "$worktree_name"
+  )
+fi
+
+if [[ -z $workspace_id ]]; then
+  created=$(herdr workspace create --label world-review --cwd "$worktree_dir" --no-focus)
+  tab_id=$(jq -er '.result.tab.tab_id' <<<"$created")
+  # A workspace comes with a tab; use it rather than leaving an empty one.
+  herdr tab rename "$tab_id" "$pr" >/dev/null
+else
+  created=$(herdr tab create --workspace "$workspace_id" --label "$pr" --cwd "$worktree_dir" --no-focus)
+  tab_id=$(jq -er '.result.tab.tab_id' <<<"$created")
+fi
+pane_id=$(jq -er '.result.root_pane.pane_id' <<<"$created")
+
+herdr agent start "world-review-$pr" --kind omp --pane "$pane_id" >/dev/null
+herdr agent prompt "$pane_id" "Do a code review of https://meteorite.shopify.io/repos/shop/world/pulls/$pr" >/dev/null
+
+printf 'Started review for PR %s in %s (tab %s).\n' "$pr" "$worktree_dir" "$tab_id"
