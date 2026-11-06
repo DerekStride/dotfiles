@@ -1,0 +1,21 @@
+id = "managed-agents"
+name = "Managed Agents"
+version = "0.1.0"
+min_herdr_version = "0.9.3"
+description = "Hide agent-managed peers from the human-facing Agents view."
+platforms = ["macos", "linux"]
+
+[[startup]]
+command = ["python3", "view.py", "hide"]
+
+[[actions]]
+id = "hide"
+title = "Hide agent-managed peers"
+contexts = ["global"]
+command = ["python3", "view.py", "hide"]
+
+[[actions]]
+id = "show-all"
+title = "Show all agents"
+contexts = ["global"]
+command = ["python3", "view.py", "show-all"]

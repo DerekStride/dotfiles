@@ -7,6 +7,9 @@ then
   exit 0
 fi
 
+topic_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+herdr plugin link "$topic_dir/runtime/managed-agents"
+
 plugins="$(herdr plugin list --plugin herdr-nvim-nav --json)"
 case "$plugins" in
   *'"plugin_id":"herdr-nvim-nav"'*) exit 0 ;;
