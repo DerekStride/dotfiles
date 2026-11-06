@@ -1,2 +1,2 @@
 # Start Herdr in every new Ghostty surface.
-command = /opt/homebrew/bin/herdr
+command = /Users/derek/.local/bin/herdr
