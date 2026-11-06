@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # One worktree per PR; repeat invocations leave its existing review tab alone.
-# Requires dev, herdr, jq, and omp. Run from inside Herdr.
+# Requires dev, herdr, jq, and pi. Run from inside Herdr.
 #
 # Worktrees and tabs persist for manual inspection and cleanup. A tab left by
 # failed agent startup is kept too; rerunning does not retry it.
@@ -14,10 +14,12 @@ set -euo pipefail
 
 usage() {
   cat <<'EOF'
-Usage: world-review PR_NUMBER | METEORITE_URL
+Usage: world-review PR_NUMBER | DELTA_URL | METEORITE_URL
 
 Examples:
   world-review 2185755
+  world-review https://delta.shopify.io/shop/world/pull/2185755
+  world-review 'https://delta.shopify.io/shop/world/pull/2185755/files?review=1'
   world-review https://meteorite.shopify.io/repos/shop/world/pulls/2185755/timeline
   world-review https://meteorite.shopify.io/repos/shop/world/pulls/2185755/files
 EOF
@@ -33,13 +35,14 @@ if [[ $# -ne 1 ]]; then
   exit 2
 fi
 
-url_pattern='^https://meteorite\.shopify\.io/repos/shop/world/pulls/([1-9][0-9]*)(/(timeline|files))?/?([?#].*)?$'
+delta_pattern='^https://delta\.shopify\.io/shop/world/pull/([1-9][0-9]*)(/[A-Za-z-]+)?/?([?#].*)?$'
+meteorite_pattern='^https://meteorite\.shopify\.io/repos/shop/world/pulls/([1-9][0-9]*)(/(timeline|files))?/?([?#].*)?$'
 if [[ $1 =~ ^[1-9][0-9]*$ ]]; then
   pr=$1
-elif [[ $1 =~ $url_pattern ]]; then
+elif [[ $1 =~ $delta_pattern || $1 =~ $meteorite_pattern ]]; then
   pr=${BASH_REMATCH[1]}
 else
-  printf 'world-review: expected a PR number or a shop/world Meteorite PR URL\n' >&2
+  printf 'world-review: expected a PR number or a shop/world Delta or Meteorite PR URL\n' >&2
   exit 2
 fi
 
@@ -87,7 +90,16 @@ else
 fi
 pane_id=$(jq -er '.result.root_pane.pane_id' <<<"$created")
 
-herdr agent start "world-review-$pr" --kind omp --pane "$pane_id" >/dev/null
-herdr agent prompt "$pane_id" "Do a code review of https://meteorite.shopify.io/repos/shop/world/pulls/$pr" >/dev/null
+herdr agent start "world-review-$pr" --kind pi --pane "$pane_id" >/dev/null
+# Herdr can report readiness before the agent handles Enter, leaving the prompt
+# unsent in the editor. Confirm the turn started; on a stall, press Enter once.
+if ! submitted=$(herdr agent prompt "$pane_id" "Do a code review of https://delta.shopify.io/shop/world/pull/$pr" --wait --until working --timeout 15000 2>&1); then
+  if [[ $(jq -r '.error.code // empty' <<<"$submitted" 2>/dev/null) != agent_prompt_stalled ]]; then
+    printf 'world-review: failed to submit review prompt: %s\n' "$submitted" >&2
+    exit 1
+  fi
+  herdr agent send-keys "$pane_id" enter >/dev/null
+  herdr agent wait "$pane_id" --until working --timeout 5000 >/dev/null
+fi
 
 printf 'Started review for PR %s in %s (tab %s).\n' "$pr" "$worktree_dir" "$tab_id"
