@@ -8,7 +8,7 @@ then
 fi
 
 topic_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-herdr plugin link "$topic_dir/runtime/managed-agents"
+herdr plugin link "$topic_dir/runtime/managed-agents" >/dev/null
 
 plugins="$(herdr plugin list --plugin herdr-nvim-nav --json)"
 case "$plugins" in

@@ -7,5 +7,6 @@ stow ghostty
 stow git
 stow ruby
 stow zsh
+mkdir -p "$HOME/.config/herdr" "$HOME/.config/herdr-app"
 stow herdr
 stow nvim
