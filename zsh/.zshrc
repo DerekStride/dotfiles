@@ -1,6 +1,8 @@
 # shortcut to this dotfiles path is $ZSH
 export ZSH=$HOME/.dotfiles
 
+typeset -U path
+
 # your project folder that we can `c [tab]` to
 export PROJECTS=~/src
 
