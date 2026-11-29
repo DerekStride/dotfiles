@@ -48,24 +48,23 @@ There's a few special files in the hierarchy.
   but still keep those autoloaded files in your home directory. These get
   symlinked in when you run `bin/configure` (run during `script/bootstrap').
 
-## install
+## fresh macOS setup
 
-Run this:
+Install Apple's Command Line Tools if prompted, then clone the repo and run these from its directory, in order:
 
 ```sh
 git clone https://github.com/derekstride/dotfiles.git ~/.dotfiles
 cd ~/.dotfiles
 script/bootstrap
+script/install
+script/configure
 ```
 
-This will symlink the appropriate files in `.dotfiles` to your home directory.
-Everything is configured and tweaked within `~/.dotfiles`.
+- **`script/bootstrap`** is a one-time first-run step. It installs Homebrew if needed and asks for your Git author name and email to create the local Git config. It does not install packages or link dotfiles.
+- **`script/install`** installs or reconciles the packages in `Brewfile` with `brew bundle`, then runs each topic's `install.sh`. Run it after bootstrap and whenever you change the Brewfile or want to rerun setup installers. It does not upgrade all already-installed packages.
+- **`script/configure`** uses GNU Stow to link the dotfiles into your home directory. Run it after install (Stow is installed from the Brewfile), and again whenever you add or change stowed configuration. It is safe to rerun.
 
-The main file you'll want to change right off the bat is `zsh/zshrc.symlink`,
-which sets up a few paths that'll be different on your particular machine.
-
-`configre` is a simple script that set's up config files in the correct place.
-You can find this script in `bin/`.
+Everything is configured and tweaked within `~/.dotfiles`. Review the topic configs and edit machine-specific settings before or after linking as appropriate.
 
 ## bugs
 

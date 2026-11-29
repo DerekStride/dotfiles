@@ -1,76 +1,25 @@
 #!/usr/bin/env bash
-#
-# bootstrap installs things.
+# Prepare a new macOS account for this dotfiles repo.
+set -euo pipefail
 
-cd "$(dirname "$0")/.."
-DOTFILES_ROOT=$(pwd -P)
+repo_root="$(cd "$(dirname "$0")/.." && pwd -P)"
+cd "$repo_root"
 
-set -e
-
-echo ''
-
-info () {
-  printf "\r  [ \033[00;34m..\033[0m ] $1\n"
-}
-
-user () {
-  printf "\r  [ \033[0;33m??\033[0m ] $1\n"
-}
-
-success () {
-  printf "\r\033[2K  [ \033[00;32mOK\033[0m ] $1\n"
-}
-
-fail () {
-  printf "\r\033[2K  [\033[0;31mFAIL\033[0m] $1\n"
-  echo ''
-  exit
-}
-
-setup_gitconfig () {
-  if ! [ -f git/gitconfig.local.symlink ]
-  then
-    info 'setup gitconfig'
-
-    git_credential='cache'
-    if [ "$(uname -s)" == "Darwin" ]
-    then
-      git_credential='osxkeychain'
-    fi
-
-    user ' - What is your github author name?'
-    read -e git_authorname
-    user ' - What is your github author email?'
-    read -e git_authoremail
-
-    sed -e "s/AUTHORNAME/$git_authorname/g" -e "s/AUTHOREMAIL/$git_authoremail/g" -e "s/GIT_CREDENTIAL_HELPER/$git_credential/g" git/gitconfig.local.symlink.example > git/gitconfig.local.symlink
-
-    success 'gitconfig'
-  fi
-}
-
-setup_gitconfig
-
-# If we're on a Mac, let's install and setup homebrew.
-if [ "$(uname -s)" == "Darwin" ]
-then
-  info "installing dependencies"
-  if source bin/dot | while read -r data; do info "$data"; done
-  then
-    success "dependencies installed"
-  else
-    fail "error installing dependencies"
-  fi
+if [[ "$(uname -s)" != "Darwin" ]]; then
+  echo "script/bootstrap currently supports macOS only." >&2
+  exit 1
 fi
 
-# Let's setup our dotfiles and config
-info "setting up configs"
-if source bin/configure | while read -r data; do info "$data"; done
-then
-  success "config files are setup"
-else
-  fail "error setting up config files"
+# Homebrew may request installation of the Xcode Command Line Tools.
+./homebrew/install.sh
+
+if [[ ! -f git/gitconfig.local.symlink ]]; then
+  read -r -p 'Git author name: ' git_authorname
+  read -r -p 'Git author email: ' git_authoremail
+  sed -e "s/AUTHORNAME/$git_authorname/g" \
+      -e "s/AUTHOREMAIL/$git_authoremail/g" \
+      -e 's/GIT_CREDENTIAL_HELPER/osxkeychain/g' \
+      git/gitconfig.local.symlink.example > git/gitconfig.local.symlink
 fi
 
-echo ''
-echo '  All installed!'
+echo "Bootstrap complete. Next run: script/install, then script/configure."

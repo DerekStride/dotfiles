@@ -1,20 +1,28 @@
 #!/usr/bin/env bash
-#
-# Run all dotfiles installers.
+# Install/update Homebrew dependencies and run topic installers.
+set -euo pipefail
 
-if test ! "$(uname)" = "Darwin"
-then
-  exit 0
+if [[ "$(uname -s)" != "Darwin" ]]; then
+  echo "script/install currently supports macOS only." >&2
+  exit 1
 fi
 
-set -e
+repo_root="$(cd "$(dirname "$0")/.." && pwd -P)"
+cd "$repo_root"
 
-cd "$(dirname $0)"/..
+if ! command -v brew && [[ -x /opt/homebrew/bin/brew ]]; then
+  eval "$(/opt/homebrew/bin/brew shellenv)"
+elif ! command -v brew && [[ -x /usr/local/bin/brew ]]; then
+  eval "$(/usr/local/bin/brew shellenv)"
+fi
 
-# Run Homebrew through the Brewfile
-echo "› brew bundle"
-brew bundle
+if ! command -v brew >/dev/null 2>&1; then
+  echo "Homebrew is not installed. Run script/bootstrap first." >&2
+  exit 1
+fi
 
-# find the installers and run them iteratively
-find . -name install.sh | while read installer ; do sh -c "${installer}" ; done
+brew bundle --file="$repo_root/Brewfile"
 
+while IFS= read -r -d '' installer; do
+  bash "$installer"
+done < <(find . -name install.sh -not -path './.git/*' -print0)

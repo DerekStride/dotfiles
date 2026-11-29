@@ -12,5 +12,6 @@ brew '1password-cli'
 brew 'neovim'
 brew 'herdr'
 brew 'coreutils'
+brew 'stow'
 cask 'font-victor-mono'
 
