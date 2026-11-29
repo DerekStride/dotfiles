@@ -13,13 +13,6 @@ require("lazy").setup({
   { "dracula/vim", name = "dracula" },
   "https://tpope.io/vim/commentary",
   {
-    "aimdevlee/herdr-nvim-nav",
-    config = function()
-      -- Herdr owns the Ctrl-b prefix and forwards Ctrl-h/j/k/l here.
-      require("herdr-nvim-nav").setup({ with_tmux = false })
-    end,
-  },
-  {
     "nvim-treesitter/nvim-treesitter",
     branch = "master",
     build = ":TSUpdate",

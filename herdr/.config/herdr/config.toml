@@ -18,30 +18,6 @@ zoom = "prefix+space"
 previous_workspace = "prefix+("
 next_workspace = "prefix+)"
 
-[[keys.command]]
-key = "prefix+h"
-type = "plugin_action"
-command = "herdr-nvim-nav.left"
-description = "navigate left (Neovim/Herdr)"
-
-[[keys.command]]
-key = "prefix+j"
-type = "plugin_action"
-command = "herdr-nvim-nav.down"
-description = "navigate down (Neovim/Herdr)"
-
-[[keys.command]]
-key = "prefix+k"
-type = "plugin_action"
-command = "herdr-nvim-nav.up"
-description = "navigate up (Neovim/Herdr)"
-
-[[keys.command]]
-key = "prefix+l"
-type = "plugin_action"
-command = "herdr-nvim-nav.right"
-description = "navigate right (Neovim/Herdr)"
-
 [theme]
 name = "dracula"
 auto_switch = false
