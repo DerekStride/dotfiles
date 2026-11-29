@@ -8,9 +8,12 @@ local cmd = vim.cmd
 
 vim.g.mapleader = ' '
 
---Append custom runtime path from my dotfiles
-cmd('set runtimepath^=$ZSH/nvim/runtime')
-cmd('set runtimepath+=$ZSH/nvim/runtime/after')
+-- Append the custom runtime path from my dotfiles. Resolve via the init file so
+-- this also works when ZSH is not set (for example, in headless installs).
+local config_dir = vim.fn.fnamemodify(debug.getinfo(1, 'S').source:sub(2), ':p:h')
+local dotfiles = vim.fn.fnamemodify(config_dir .. '/../..', ':p')
+vim.opt.runtimepath:prepend(dotfiles .. '/runtime')
+vim.opt.runtimepath:append(dotfiles .. '/runtime/after')
 
 require('derek')
 

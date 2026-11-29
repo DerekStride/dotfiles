@@ -1,6 +1,8 @@
 local config = require('nvim-treesitter.configs')
 
 config.setup {
+  -- Avoid packer-era package paths; keep parsers in one stable shared directory.
+  parser_install_dir = vim.fn.stdpath('data') .. '/site',
   ensure_installed = {
     'bash',
     'comment',
