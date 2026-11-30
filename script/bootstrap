@@ -13,13 +13,13 @@ fi
 # Homebrew may request installation of the Xcode Command Line Tools.
 ./homebrew/install.sh
 
-if [[ ! -f git/gitconfig.local.symlink ]]; then
+if [[ ! -f git/.gitconfig.local ]]; then
   read -r -p 'Git author name: ' git_authorname
   read -r -p 'Git author email: ' git_authoremail
   sed -e "s/AUTHORNAME/$git_authorname/g" \
       -e "s/AUTHOREMAIL/$git_authoremail/g" \
       -e 's/GIT_CREDENTIAL_HELPER/osxkeychain/g' \
-      git/gitconfig.local.symlink.example > git/gitconfig.local.symlink
+      git/gitconfig.local.symlink.example > git/.gitconfig.local
 fi
 
 echo "Bootstrap complete. Next run: script/install, then script/configure."

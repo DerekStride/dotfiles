@@ -1,4 +1,4 @@
-git/gitconfig.local.symlink
+git/.gitconfig.local
 Brewfile.lock.json
 nvim/.config/nvim/lazy-lock.json
 tmp/
