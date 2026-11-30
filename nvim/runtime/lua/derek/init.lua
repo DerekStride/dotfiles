@@ -1,5 +1,3 @@
-require('derek.globals')
 require('derek.plugins')
-require('derek.treesitter')
-require('derek.telescope')
+require('derek.globals')
 require('derek.leaders')

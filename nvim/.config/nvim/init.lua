@@ -8,12 +8,14 @@ local cmd = vim.cmd
 
 vim.g.mapleader = ' '
 
--- Append the custom runtime path from my dotfiles. Resolve via the init file so
--- this also works when ZSH is not set (for example, in headless installs).
-local config_dir = vim.fn.fnamemodify(debug.getinfo(1, 'S').source:sub(2), ':p:h')
-local dotfiles = vim.fn.fnamemodify(config_dir .. '/../..', ':p')
-vim.opt.runtimepath:prepend(dotfiles .. '/runtime')
-vim.opt.runtimepath:append(dotfiles .. '/runtime/after')
+-- Append the custom runtime path from my dotfiles. Resolve symlinks on the init
+-- file so this works whether ~/.config/nvim is a symlinked directory or contains
+-- a symlinked init.lua, and when ZSH is not set (for example, in headless installs).
+local init_path = debug.getinfo(1, 'S').source:sub(2)
+local real_init = (vim.uv and vim.uv.fs_realpath(init_path)) or vim.fn.resolve(init_path)
+local nvim_dir = vim.fn.fnamemodify(real_init, ':p:h:h:h')
+vim.opt.runtimepath:prepend(nvim_dir .. '/runtime')
+vim.opt.runtimepath:append(nvim_dir .. '/runtime/after')
 
 require('derek')
 
