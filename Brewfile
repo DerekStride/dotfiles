@@ -12,6 +12,7 @@ brew 'neovim'
 brew 'cmake'
 brew 'herdr'
 brew 'coreutils'
+brew 'uv'
 brew 'stow'
 brew 'flyctl'
 
