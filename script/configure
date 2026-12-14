@@ -11,11 +11,10 @@ if ! command -v stow >/dev/null 2>&1; then
   exit 1
 fi
 
-stow stow
-stow ghostty
-stow git
-stow ruby
-stow zsh
-mkdir -p "$HOME/.config/herdr" "$HOME/.config/herdr-app"
-stow herdr
-stow nvim
+stow -R stow
+stow -R ghostty
+stow -R git
+stow -R ruby
+stow -R zsh
+stow -R herdr
+stow -R nvim
