@@ -1,4 +1,6 @@
 {
   "$schema": "https://pi.dev/schemas/keybindings.schema.json",
-  "app.session.tree": "alt+t"
+  "app.models.toggleProvider": [],
+  "app.session.togglePath": [],
+  "app.session.tree": ["alt+t"]
 }

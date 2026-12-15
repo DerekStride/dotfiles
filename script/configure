@@ -18,3 +18,4 @@ stow -R ruby
 stow -R zsh
 stow -R herdr
 stow -R nvim
+stow -R pi

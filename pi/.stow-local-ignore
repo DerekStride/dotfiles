@@ -1,0 +1,3 @@
+.*\.zsh$
+^/package\.json$
+^/extensions$
