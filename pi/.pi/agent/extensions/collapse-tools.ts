@@ -6,7 +6,7 @@
  *
  *   [Your message]
  *
- *    ▸ 4 read, 9 edit, 22 bash, thinking (10k tokens)
+ *    ▸ 4 read, 9 edit, 22 bash, thinking (10k tokens), 3m24s
  *
  *   [Agent's message]
  *
@@ -68,6 +68,8 @@ interface ToolRun {
 	toolCallIdSet: Set<string>;
 	toolCounts: Map<string, number>;
 	thinkingByMessage: Map<string, ThinkingContribution>;
+	startedAt?: number;
+	endedAt?: number;
 	expanded: boolean;
 	thinkingExpanded: boolean;
 }
@@ -93,6 +95,7 @@ interface LiveAssistantTracker {
 	message: unknown;
 	thinkingRun?: ToolRun;
 	toolRun?: ToolRun;
+	closedRun?: ToolRun;
 	toolCallIds: string[];
 	closedPreviousRun: boolean;
 }
@@ -366,7 +369,57 @@ function runThinkingSummary(run: ToolRun): { tokens: number; texts: string[]; ha
 	return { tokens, texts, hasRedacted };
 }
 
-function formatRunSummaryText(run: ToolRun, theme: Theme): string {
+function parseEntryTimestamp(timestamp: unknown): number | undefined {
+	if (typeof timestamp !== "string" || !timestamp) return undefined;
+	const ms = Date.parse(timestamp);
+	return Number.isFinite(ms) ? ms : undefined;
+}
+
+function extractMessageTimestamp(message: unknown): number | undefined {
+	const ts = asRecord(message).timestamp;
+	return typeof ts === "number" && Number.isFinite(ts) ? ts : undefined;
+}
+
+function formatDuration(ms: number): string {
+	if (ms < 1000) return "<1s";
+	const totalSeconds = Math.round(ms / 1000);
+	if (totalSeconds < 60) return `${totalSeconds}s`;
+	const totalMinutes = Math.floor(totalSeconds / 60);
+	const seconds = totalSeconds % 60;
+	if (totalMinutes < 60) {
+		return `${totalMinutes}m${String(seconds).padStart(2, "0")}s`;
+	}
+	const hours = Math.floor(totalMinutes / 60);
+	const minutes = totalMinutes % 60;
+	return `${hours}h${String(minutes).padStart(2, "0")}m`;
+}
+
+function runElapsedMs(run: ToolRun): number | undefined {
+	if (run.startedAt === undefined || run.endedAt === undefined) return undefined;
+	return Math.max(0, run.endedAt - run.startedAt);
+}
+
+function thinkingChanged(prev: ThinkingContribution | undefined, next: ThinkingContribution): boolean {
+	if (!prev) return true;
+	if (prev.tokens !== next.tokens || prev.hasRedacted !== next.hasRedacted) return true;
+	if (prev.texts.length !== next.texts.length) return true;
+	for (let i = 0; i < next.texts.length; i++) {
+		if (prev.texts[i] !== next.texts[i]) return true;
+	}
+	return false;
+}
+
+function touchRunEnd(run: ToolRun, timestamp: number | undefined): void {
+	if (timestamp === undefined) return;
+	if (run.startedAt === undefined) {
+		run.startedAt = timestamp;
+	}
+	if (run.endedAt === undefined || timestamp > run.endedAt) {
+		run.endedAt = timestamp;
+	}
+}
+
+function formatRunSummaryParts(run: ToolRun, theme: Theme): { prefix: string; suffix: string } {
 	const glyph = theme.fg("dim", run.expanded ? "▾" : "▸");
 	const parts: string[] = [];
 
@@ -383,7 +436,14 @@ function formatRunSummaryText(run: ToolRun, theme: Theme): string {
 		parts.push("thinking");
 	}
 
-	return `${glyph} ${theme.fg("muted", parts.join(", "))}`;
+	const elapsed = runElapsedMs(run);
+	const duration = elapsed !== undefined ? formatDuration(elapsed) : undefined;
+	const prefix = `${glyph} ${theme.fg("muted", parts.join(", "))}`;
+	const suffix = duration
+		? theme.fg("muted", parts.length > 0 ? `, ${duration}` : duration)
+		: "";
+
+	return { prefix, suffix };
 }
 
 function summarizeArgs(toolName: string, rawArgs: unknown): string {
@@ -723,24 +783,30 @@ export default function collapseTools(pi: ExtensionAPI) {
 
 	let currentRun: ToolRun | undefined;
 	let pendingThinking = new Map<string, ThinkingContribution>();
+	let pendingStartAt: number | undefined;
+	let lastBoundaryAt: number | undefined;
 	let liveAssistant: LiveAssistantTracker | undefined;
 
-	function createRun(): ToolRun {
+	function createRun(fallbackStart?: number, endedAt?: number): ToolRun {
+		const startedAt = lastBoundaryAt ?? pendingStartAt ?? fallbackStart;
 		const run: ToolRun = {
 			id: nextRunId++,
 			toolCallIds: [],
 			toolCallIdSet: new Set(),
 			toolCounts: new Map(),
 			thinkingByMessage: new Map(),
+			startedAt,
 			expanded: false,
 			thinkingExpanded: false,
 		};
+		touchRunEnd(run, endedAt ?? startedAt);
 		if (pendingThinking.size > 0) {
 			for (const [key, contrib] of pendingThinking.entries()) {
 				run.thinkingByMessage.set(key, contrib);
 			}
 			pendingThinking.clear();
 		}
+		pendingStartAt = undefined;
 		return run;
 	}
 
@@ -811,6 +877,8 @@ export default function collapseTools(pi: ExtensionAPI) {
 		toolCallToRun.clear();
 		currentRun = undefined;
 		pendingThinking = new Map();
+		pendingStartAt = undefined;
+		lastBoundaryAt = undefined;
 		liveAssistant = undefined;
 	}
 
@@ -819,15 +887,30 @@ export default function collapseTools(pi: ExtensionAPI) {
 		const entries = visibleBranchEntries(branch);
 
 		for (const entry of entries) {
-			if (entry.type === "compaction" || entry.type === "branch_summary") {
+			const entryTs = parseEntryTimestamp(entry.timestamp);
+
+			if (entry.type === "compaction") {
 				currentRun = undefined;
 				pendingThinking.clear();
+				pendingStartAt = undefined;
+				// Compaction appears ahead of older kept entries in visibleBranchEntries(),
+				// so do not seed lastBoundaryAt from its newer timestamp.
+				lastBoundaryAt = undefined;
+				continue;
+			}
+			if (entry.type === "branch_summary") {
+				currentRun = undefined;
+				pendingThinking.clear();
+				pendingStartAt = undefined;
+				lastBoundaryAt = entryTs;
 				continue;
 			}
 			if (entry.type === "custom_message") {
 				if (entry.display !== false) {
 					currentRun = undefined;
 					pendingThinking.clear();
+					pendingStartAt = undefined;
+					lastBoundaryAt = entryTs;
 				}
 				continue;
 			}
@@ -837,10 +920,19 @@ export default function collapseTools(pi: ExtensionAPI) {
 			if (message.role === "user" || message.role === "bashExecution") {
 				currentRun = undefined;
 				pendingThinking.clear();
+				pendingStartAt = undefined;
+				lastBoundaryAt = entryTs;
+				continue;
+			}
+			if (message.role === "toolResult") {
+				if (currentRun) {
+					touchRunEnd(currentRun, entryTs);
+				}
 				continue;
 			}
 			if (message.role !== "assistant") continue;
 
+			const fallbackStart = extractMessageTimestamp(message) ?? entryTs;
 			const thinking = extractThinkingFromMessage(message);
 			const hasThinking = thinking.tokens > 0 || thinking.texts.length > 0 || thinking.hasRedacted;
 			const hasText = messageHasVisibleText(message);
@@ -849,21 +941,27 @@ export default function collapseTools(pi: ExtensionAPI) {
 			if (hasText) {
 				// Visible assistant text renders above any tool calls in this same message
 				// and closes any preceding tool run (absorbing this message's leading thinking).
-				if (hasThinking && currentRun) {
-					currentRun.thinkingByMessage.set(entry.id, thinking);
+				if (currentRun) {
+					if (hasThinking) {
+						currentRun.thinkingByMessage.set(entry.id, thinking);
+					}
+					touchRunEnd(currentRun, entryTs);
 				}
 				currentRun = undefined;
 				pendingThinking.clear();
+				pendingStartAt = undefined;
+				lastBoundaryAt = entryTs;
 
 				if (toolCalls.length > 0) {
-					currentRun = createRun();
+					currentRun = createRun(entryTs, entryTs);
 					for (const call of toolCalls) {
 						addToolCallToRun(currentRun, call.id, call.name);
 					}
 				}
 			} else {
 				if (toolCalls.length > 0) {
-					currentRun ??= createRun();
+					currentRun ??= createRun(fallbackStart, entryTs);
+					touchRunEnd(currentRun, entryTs);
 					if (hasThinking) {
 						currentRun.thinkingByMessage.set(entry.id, thinking);
 					}
@@ -873,8 +971,10 @@ export default function collapseTools(pi: ExtensionAPI) {
 				} else if (hasThinking) {
 					if (currentRun) {
 						currentRun.thinkingByMessage.set(entry.id, thinking);
+						touchRunEnd(currentRun, entryTs);
 					} else {
 						pendingThinking.set(entry.id, thinking);
+						pendingStartAt ??= fallbackStart;
 					}
 				}
 			}
@@ -882,6 +982,8 @@ export default function collapseTools(pi: ExtensionAPI) {
 	}
 
 	function syncLiveAssistant(message: unknown, isFinal: boolean): void {
+		const now = Date.now();
+		const fallbackStart = extractMessageTimestamp(message) ?? now;
 		if (!liveAssistant || liveAssistant.message !== message) {
 			liveAssistant = {
 				key: `live-${nextLiveMsgSeq++}`,
@@ -904,10 +1006,14 @@ export default function collapseTools(pi: ExtensionAPI) {
 				if (hasThinking) {
 					prevRun.thinkingByMessage.set(tracker.key, thinking);
 					tracker.thinkingRun = prevRun;
-					invalidateToolCall(prevRun.anchorId);
 				}
+				tracker.closedRun = prevRun;
+				touchRunEnd(prevRun, now);
+				invalidateToolCall(prevRun.anchorId);
 				currentRun = undefined;
 				pendingThinking.clear();
+				pendingStartAt = undefined;
+				lastBoundaryAt = now;
 			} else if (prevRun && tracker.toolCallIds.length > 0 && prevRun.toolCallIds.length > tracker.toolCallIds.length) {
 				// Rare: tool calls arrived before visible text in the same assistant message.
 				// Split this message's tool calls into a new run below the text.
@@ -921,10 +1027,13 @@ export default function collapseTools(pi: ExtensionAPI) {
 					prevRun.thinkingByMessage.set(tracker.key, thinking);
 					tracker.thinkingRun = prevRun;
 				}
+				tracker.closedRun = prevRun;
+				touchRunEnd(prevRun, now);
 				invalidateToolCall(oldAnchor);
 				invalidateToolCall(prevRun.anchorId);
 
-				const nextRun = createRun();
+				lastBoundaryAt = now;
+				const nextRun = createRun(now, now);
 				for (const call of movedCalls) {
 					addToolCallToRun(nextRun, call.id, call.name);
 				}
@@ -933,21 +1042,29 @@ export default function collapseTools(pi: ExtensionAPI) {
 				invalidateRun(nextRun);
 			} else if (!prevRun) {
 				pendingThinking.clear();
+				pendingStartAt = undefined;
+				lastBoundaryAt = now;
 			}
 		}
 
-		// Attach thinking updates.
+		// Attach thinking updates (only when thinking actually changed so text/arg streaming doesn't tick).
 		if (hasThinking) {
 			if (tracker.thinkingRun) {
-				tracker.thinkingRun.thinkingByMessage.set(tracker.key, thinking);
-				invalidateToolCall(tracker.thinkingRun.anchorId);
+				const prev = tracker.thinkingRun.thinkingByMessage.get(tracker.key);
+				if (thinkingChanged(prev, thinking)) {
+					tracker.thinkingRun.thinkingByMessage.set(tracker.key, thinking);
+					touchRunEnd(tracker.thinkingRun, now);
+					invalidateToolCall(tracker.thinkingRun.anchorId);
+				}
 			} else if (!tracker.closedPreviousRun) {
 				if (currentRun) {
 					currentRun.thinkingByMessage.set(tracker.key, thinking);
 					tracker.thinkingRun = currentRun;
+					touchRunEnd(currentRun, now);
 					invalidateToolCall(currentRun.anchorId);
 				} else {
 					pendingThinking.set(tracker.key, thinking);
+					pendingStartAt ??= fallbackStart;
 				}
 			}
 		}
@@ -955,7 +1072,7 @@ export default function collapseTools(pi: ExtensionAPI) {
 		// Register any new tool calls from this message.
 		if (toolCalls.length > 0) {
 			if (!currentRun) {
-				currentRun = createRun();
+				currentRun = createRun(fallbackStart, now);
 			}
 			tracker.toolRun = currentRun;
 			let addedAny = false;
@@ -971,14 +1088,35 @@ export default function collapseTools(pi: ExtensionAPI) {
 				addedAny = true;
 			}
 			if (addedAny) {
+				touchRunEnd(currentRun, now);
 				invalidateToolCall(currentRun.anchorId);
 			}
 		}
 
 		if (isFinal) {
-			if (hasText && toolCalls.length === 0) {
-				currentRun = undefined;
-				pendingThinking.clear();
+			if (tracker.closedRun) {
+				touchRunEnd(tracker.closedRun, now);
+				invalidateToolCall(tracker.closedRun.anchorId);
+			}
+			if (hasText) {
+				lastBoundaryAt = now;
+				if (toolCalls.length === 0) {
+					currentRun = undefined;
+					pendingThinking.clear();
+					pendingStartAt = undefined;
+				} else if (tracker.toolRun) {
+					// Match reconstructFromBranch(): a run started by an assistant message with
+					// visible text + tool calls starts at that message's entry.timestamp.
+					tracker.toolRun.startedAt = now;
+					tracker.toolRun.endedAt = now;
+					invalidateToolCall(tracker.toolRun.anchorId);
+				}
+			} else if (tracker.toolRun) {
+				touchRunEnd(tracker.toolRun, now);
+				invalidateToolCall(tracker.toolRun.anchorId);
+			} else if (tracker.thinkingRun && tracker.thinkingRun !== tracker.closedRun) {
+				touchRunEnd(tracker.thinkingRun, now);
+				invalidateToolCall(tracker.thinkingRun.anchorId);
 			}
 			liveAssistant = undefined;
 		}
@@ -1025,11 +1163,15 @@ export default function collapseTools(pi: ExtensionAPI) {
 		if (role === "user" || role === "bashExecution") {
 			currentRun = undefined;
 			pendingThinking.clear();
+			pendingStartAt = undefined;
+			lastBoundaryAt = Date.now();
 			liveAssistant = undefined;
 		} else if (role === "custom") {
 			if ((event.message as { display?: boolean }).display !== false) {
 				currentRun = undefined;
 				pendingThinking.clear();
+				pendingStartAt = undefined;
+				lastBoundaryAt = Date.now();
 				liveAssistant = undefined;
 			}
 		} else if (role === "assistant") {
@@ -1048,14 +1190,21 @@ export default function collapseTools(pi: ExtensionAPI) {
 		const role = (event.message as { role?: string } | undefined)?.role;
 		if (role === "assistant") {
 			syncLiveAssistant(event.message, true);
+		} else if (role === "toolResult") {
+			if (currentRun) {
+				touchRunEnd(currentRun, extractMessageTimestamp(event.message) ?? Date.now());
+				invalidateToolCall(currentRun.anchorId);
+			}
 		}
 	});
 
 	pi.on("tool_execution_start", (event) => {
 		if (event.parentToolCallId) return;
 		if (!toolCallToRun.has(event.toolCallId)) {
-			currentRun ??= createRun();
+			const now = Date.now();
+			currentRun ??= createRun(now, now);
 			addToolCallToRun(currentRun, event.toolCallId, event.toolName);
+			touchRunEnd(currentRun, now);
 			invalidateToolCall(currentRun.anchorId);
 		}
 	});
@@ -1157,12 +1306,8 @@ export default function collapseTools(pi: ExtensionAPI) {
 						return (row.empty ??= new Container());
 					}
 					const header = (row.headerLine ??= new StubLine());
-					header.update(
-						formatRunSummaryText(run, theme),
-						"",
-						context.outputPad,
-						theme.getBgAnsi("toolPendingBg"),
-					);
+					const { prefix, suffix } = formatRunSummaryParts(run, theme);
+					header.update(prefix, suffix, context.outputPad, theme.getBgAnsi("toolPendingBg"));
 					return leftClickRegion(header, () => toggleRunExpanded(run));
 				}
 
@@ -1199,12 +1344,8 @@ export default function collapseTools(pi: ExtensionAPI) {
 				container.clear();
 
 				const header = (row.headerLine ??= new StubLine());
-				header.update(
-					formatRunSummaryText(run, theme),
-					"",
-					context.outputPad,
-					theme.getBgAnsi("toolPendingBg"),
-				);
+				const { prefix, suffix } = formatRunSummaryParts(run, theme);
+				header.update(prefix, suffix, context.outputPad, theme.getBgAnsi("toolPendingBg"));
 				container.addChild(leftClickRegion(header, () => toggleRunExpanded(run)));
 
 				const thinking = runThinkingSummary(run);
