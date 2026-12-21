@@ -19,3 +19,4 @@ stow -R zsh
 stow -R herdr
 stow -R nvim
 stow -R pi
+stow -R rex
