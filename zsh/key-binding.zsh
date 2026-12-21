@@ -20,3 +20,18 @@ bind-git-helper() {
 bind-git-helper f e t r h
 unset -f bind-git-helper
 
+_projects() {
+  local root="$HOME/src/github.com/derekstride"
+  [[ -d $root ]] || return
+  find "$root" -mindepth 1 -maxdepth 1 -type d -print | sort |
+    fzf-down --prompt="project > " --preview 'ls -la {} | head -40'
+}
+
+fzf-project-widget() {
+  local result=$(_projects | join-lines)
+  zle reset-prompt
+  LBUFFER+=$result
+}
+zle -N fzf-project-widget
+bindkey '^g^p' fzf-project-widget
+
