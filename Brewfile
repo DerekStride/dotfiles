@@ -17,5 +17,6 @@ brew 'stow'
 brew 'flyctl'
 
 cask 'font-victor-mono'
+cask 'font-geist-mono'
 cask '1password-cli'
 
